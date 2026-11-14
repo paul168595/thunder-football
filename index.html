@@ -214,6 +214,19 @@
 
   .match.ko { background: #fafbfd; border-style: dashed; }
 
+  /* 已結束賽事（可展開） */
+  .past { margin-top: 26px; }
+  .past > summary {
+    cursor: pointer; list-style: none;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 14px; font-weight: 700;
+  }
+  .past > summary::-webkit-details-marker { display: none; }
+  .past > summary::after { content: "展開 ▾"; color: var(--brand); font-size: 13px; white-space: nowrap; }
+  .past[open] > summary::after { content: "收合 ▴"; }
+  .empty { text-align: center; color: var(--muted); padding: 24px 0; }
+
   .actions { text-align: center; margin: 22px 0 8px; }
   .btn {
     display: inline-block; background: var(--brand); color: #fff; border: 0;
@@ -450,11 +463,16 @@
     const shown = MATCHES.filter(visible);
     const next = findNext(now);
 
-    // 依日期分組
-    const groups = {};
-    shown.forEach(m => (groups[m.start.slice(0, 10) + "|" + m.ev + "|" + m.at] ??= []).push(m));
+    // 已結束的比賽收到下方；只列有對戰隊伍的場次（沒打到的淘汰賽、頒獎不列）
+    const isPast = m => toDate(m.end) < now;
+    const upcoming = shown.filter(m => !isPast(m));
+    const past = shown.filter(m => isPast(m) && hasTeams(m)).reverse(); // 最近的在上面
 
-    list.innerHTML = Object.entries(groups).map(([key, ms]) => {
+    // 依日期分組
+    const groupHtml = (arr, pastSec) => {
+      const groups = {};
+      arr.forEach(m => (groups[m.start.slice(0, 10) + "|" + m.ev + "|" + m.at] ??= []).push(m));
+      return Object.entries(groups).map(([key, ms]) => {
       const day = key.slice(0, 10);
       const ev = EVENTS[ms[0].ev], v = VENUES[ms[0].at];
       const map = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(v.venue + " " + v.addr);
@@ -465,7 +483,7 @@
             <span class="day-event">${ev.name}</span>
           </div>
           <a class="venue" href="${map}" target="_blank" rel="noopener">📍 ${v.venue}<small>${v.addr}</small><span>地圖 ›</span></a>
-          ${wxDayHtml(day, ms[0].at)}
+          ${pastSec ? "" : wxDayHtml(day, ms[0].at)}
           ${ms.map(m => {
             const s = toDate(m.start), e = toDate(m.end);
             const done = e < now, live = s <= now && now < e;
@@ -497,12 +515,22 @@
                   </div>
                   ${body}
                 </div>
-                ${m.stage === "頒獎" ? "" : `<button class="cal" data-i="${idx}">＋行事曆</button>`}
+                ${m.stage === "頒獎" || pastSec ? "" : `<button class="cal" data-i="${idx}">＋行事曆</button>`}
               </div>`;
           }).join("")}
         </section>`;
-    }).join("");
+      }).join("");
+    };
+
+    const rs = past.map(result).filter(Boolean);
+    const rec = rs.length ? `：${rs.filter(r => r === "勝").length} 勝 ${rs.filter(r => r === "和").length} 和 ${rs.filter(r => r === "負").length} 負` : "";
+    list.innerHTML =
+      (upcoming.length ? groupHtml(upcoming, false) : `<p class="empty">目前沒有接下來的比賽</p>`) +
+      (past.length ? `<details class="past"${pastOpen ? " open" : ""}><summary>已結束賽事（${past.length} 場${rec}）</summary>${groupHtml(past, true)}</details>` : "");
   }
+  // 記住已結束區塊有沒有展開（每分鐘重畫時保持）
+  let pastOpen = false;
+  document.addEventListener("toggle", e => { if (e.target.classList?.contains("past")) pastOpen = e.target.open; }, true);
 
   // 下一場：還沒結束的比賽（頒獎不算）
   const findNext = (now, all) => MATCHES.find(m => m.stage !== "頒獎" && toDate(m.end) > now && (all || visible(m)));
