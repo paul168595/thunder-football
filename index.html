@@ -282,11 +282,13 @@
   // 畫面左邊固定是熱血雷霆：away: US、home: 對手；比分 score: [熱血雷霆, 對手]，PK 另加 pk: [熱血雷霆, 對手]
   //       開賽前不顯示比分；比賽中顯示即時比分；比賽結束後才判定勝負、算進戰績
   // 預告：時間未確定的比賽加 tentative: true，會顯示「預告・時間暫定」
+  //       只知道日期、不知道幾點：加 timeTbd: true，start / end 填當天 00:00 / 23:59，時間顯示「待定」
   // 年齡組別：age 填 "U10" 這類組別；留空就不顯示
   // 賽事：同一個賽事可以在不同場地比，場地寫在每場比賽的 at（對應 VENUES）
   const EVENTS = {
     xuetong: { name: "學童盃",     age: "" },
     ntpc8:   { name: "新北八人制", age: "" },
+    xmas:    { name: "2026 聖誕盃足球邀請賽", age: "" },
   };
 
   // 場地：天氣預報依場地座標抓
@@ -294,11 +296,13 @@
     tamsui:    { venue: "淡水文中五足球場", addr: "新北市淡水區義山路一段與新市二路四段口", lat: 25.1890, lon: 121.4380 },
     shuang:    { venue: "雙連坡足球場",     addr: "桃園市平鎮區庫房南路",                 lat: 24.9496, lon: 121.1858 },
     xinzhuang: { venue: "新莊體育場",       addr: "新北市新莊區和興街 66 號",             lat: 25.0422, lon: 121.4513 },
+    xizhi:     { venue: "汐止綜合運動場",   addr: "新北市汐止區忠孝東路 9 號",            lat: 25.0657, lon: 121.6586 },
   };
 
   const MATCHES = [
     { ev: "xuetong", at: "tamsui",    start: "2026-11-15T15:30", end: "2026-11-15T16:30", away: US, home: "366wemo",  pitch: "", stage: "" },
     { ev: "xuetong", at: "shuang",    start: "2026-11-22T08:30", end: "2026-11-22T09:30", away: US, home: "新北銀河", pitch: "", stage: "" },
+    { ev: "xmas",    at: "xizhi",     start: "2026-12-12T00:00", end: "2026-12-12T23:59", ko: "賽程待公布", sub: "比賽時間、對手公布後更新", pitch: "人工草地足球場", stage: "", tentative: true, timeTbd: true },
     { ev: "ntpc8",   at: "xinzhuang", start: "2026-12-13T09:30", end: "2026-12-13T10:30", away: US, home: "聚星",     pitch: "", stage: "" },
   ];
 
@@ -479,13 +483,13 @@
                  <div class="sub">${[m.ko, side, m.ko ? "" : m.pitch, m.note].filter(Boolean).join("・")}</div>`;
             return `
               <div class="${cls}">
-                <div class="time"><b>${fmtTime(s)}</b><span></span></div>
+                <div class="time"><b>${m.timeTbd ? "待定" : fmtTime(s)}</b><span></span></div>
                 <div>
                   <div class="meta">
                     ${ageOf(m) ? `<span class="pill age">${ageOf(m)}</span>` : ""}
                     ${m.stage ? `<span class="pill stage">${m.stage}</span>` : ""}
                     ${m.ko && m.pitch ? `<span class="pill">${m.pitch}</span>` : ""}
-                    ${done || sc ? "" : wxMatchHtml(m)}
+                    ${done || sc || m.timeTbd ? "" : wxMatchHtml(m)}
                     ${m.path ? `<span class="pill path">晉級路線</span>` : ""}
                     ${m.tentative ? `<span class="pill tbd">預告・時間暫定</span>` : ""}
                     ${live ? `<span class="pill live">進行中</span>` : ""}
@@ -541,9 +545,9 @@
       return;
     }
     const s = toDate(next.start);
-    t.textContent = `${fmtDay(next.start)} ${fmtTime(s)}　${ageOf(next) ? ageOf(next) + "｜" : ""}${label(next)}`;
+    t.textContent = `${fmtDay(next.start)} ${next.timeTbd ? "時間待公布" : fmtTime(s)}　${ageOf(next) ? ageOf(next) + "｜" : ""}${label(next)}`;
     let diff = Math.max(0, s - now) / 1000;
-    if (diff === 0) { t.textContent += "（比賽進行中）"; }
+    if (diff === 0 && !next.timeTbd) { t.textContent += "（比賽進行中）"; }
     const d = Math.floor(diff / 86400); diff -= d * 86400;
     const h = Math.floor(diff / 3600);  diff -= h * 3600;
     const mi = Math.floor(diff / 60);
@@ -565,8 +569,9 @@
         "BEGIN:VEVENT",
         `UID:thunder-${m.start}-${i}@thunder`,
         `DTSTAMP:${icsStamp(new Date())}`,
-        `DTSTART:${icsStamp(toDate(m.start))}`,
-        `DTEND:${icsStamp(toDate(m.end))}`,
+        // 時間未定的比賽存成整天行程
+        m.timeTbd ? `DTSTART;VALUE=DATE:${m.start.slice(0, 10).replace(/-/g, "")}` : `DTSTART:${icsStamp(toDate(m.start))}`,
+        m.timeTbd ? `DTEND;VALUE=DATE:${icsStamp(new Date(toDate(m.start).getTime() + 86400e3 + 8 * 3600e3)).slice(0, 8)}` : `DTEND:${icsStamp(toDate(m.end))}`,
         `SUMMARY:${title(m)}`,
         `LOCATION:${VENUES[m.at].venue}${m.pitch ? " " + m.pitch : ""}\\, ${VENUES[m.at].addr}`,
         "BEGIN:VALARM", "TRIGGER:-PT60M", "ACTION:DISPLAY", `DESCRIPTION:${title(m)}`, "END:VALARM",
@@ -603,7 +608,7 @@
     download(`熱血雷霆_${m.start.slice(5, 10)}_${fmtTime(toDate(m.start)).replace(":", "")}.ics`, makeIcs([m]));
   });
   document.getElementById("cal-all").addEventListener("click", () => {
-    download("熱血雷霆_賽程.ics", makeIcs(MATCHES.filter(m => !m.ko && visible(m))));
+    download("熱血雷霆_賽程.ics", makeIcs(MATCHES.filter(m => (!m.ko || m.timeTbd) && visible(m))));
   });
 
   renderFilters();
