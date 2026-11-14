@@ -283,17 +283,23 @@
   //       開賽前不顯示比分；比賽中顯示即時比分；比賽結束後才判定勝負、算進戰績
   // 預告：時間未確定的比賽加 tentative: true，會顯示「預告・時間暫定」
   // 年齡組別：age 填 "U10" 這類組別；留空就不顯示
-  // 賽事：name 留空表示沒有賽事名稱（不顯示在篩選列）
+  // 賽事：同一個賽事可以在不同場地比，場地寫在每場比賽的 at（對應 VENUES）
   const EVENTS = {
-    tamsui: { name: "", age: "", venue: "淡水文中五足球場", addr: "新北市淡水區義山路一段與新市二路四段口", lat: 25.1890, lon: 121.4380 },
-    shuang: { name: "", age: "", venue: "雙連坡足球場",     addr: "桃園市平鎮區庫房南路",               lat: 24.9496, lon: 121.1858 },
-    ntpc8:  { name: "新北八人制", age: "", venue: "新莊體育場", addr: "新北市新莊區和興街 66 號",           lat: 25.0422, lon: 121.4513 },
+    xuetong: { name: "學童盃",     age: "" },
+    ntpc8:   { name: "新北八人制", age: "" },
+  };
+
+  // 場地：天氣預報依場地座標抓
+  const VENUES = {
+    tamsui:    { venue: "淡水文中五足球場", addr: "新北市淡水區義山路一段與新市二路四段口", lat: 25.1890, lon: 121.4380 },
+    shuang:    { venue: "雙連坡足球場",     addr: "桃園市平鎮區庫房南路",                 lat: 24.9496, lon: 121.1858 },
+    xinzhuang: { venue: "新莊體育場",       addr: "新北市新莊區和興街 66 號",             lat: 25.0422, lon: 121.4513 },
   };
 
   const MATCHES = [
-    { ev: "tamsui", start: "2026-11-15T15:30", end: "2026-11-15T16:30", away: US, home: "366wemo", pitch: "", stage: "" },
-    { ev: "shuang", start: "2026-11-22T08:30", end: "2026-11-22T09:30", away: US, home: "新北銀河", pitch: "", stage: "" },
-    { ev: "ntpc8",  start: "2026-12-13T09:30", end: "2026-12-13T10:30", away: US, home: "聚星",     pitch: "", stage: "" },
+    { ev: "xuetong", at: "tamsui",    start: "2026-11-15T15:30", end: "2026-11-15T16:30", away: US, home: "366wemo",  pitch: "", stage: "" },
+    { ev: "xuetong", at: "shuang",    start: "2026-11-22T08:30", end: "2026-11-22T09:30", away: US, home: "新北銀河", pitch: "", stage: "" },
+    { ev: "ntpc8",   at: "xinzhuang", start: "2026-12-13T09:30", end: "2026-12-13T10:30", away: US, home: "聚星",     pitch: "", stage: "" },
   ];
 
   const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
@@ -363,7 +369,7 @@
     + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
     + "&hourly=temperature_2m,precipitation_probability,weather_code"
     + "&timezone=Asia%2FTaipei&forecast_days=16";
-  const WX = {}; // WX[賽事 key]：undefined=載入中, {error:true}=失敗
+  const WX = {}; // WX[場地 key]：undefined=載入中, {error:true}=失敗
 
   const WX_CODE = [
     [[0], "☀️", "晴"],
@@ -384,8 +390,8 @@
   };
 
   async function loadWeather() {
-    await Promise.all(Object.entries(EVENTS).map(async ([key, ev]) => {
-      WX[key] = await fetchWeather(ev);
+    await Promise.all(Object.entries(VENUES).map(async ([key, v]) => {
+      WX[key] = await fetchWeather(v);
     }));
     render();
   }
@@ -411,8 +417,8 @@
     }
   }
 
-  function wxDayHtml(day, evKey) {
-    const wx = WX[evKey];
+  function wxDayHtml(day, venueKey) {
+    const wx = WX[venueKey];
     if (!wx) return `<div class="wx-day na">天氣預報載入中…</div>`;
     if (wx.error) return `<div class="wx-day na">天氣預報暫時無法取得</div>`;
     const w = wx.daily[day];
@@ -427,7 +433,7 @@
   }
 
   function wxMatchHtml(m) {
-    const wx = WX[m.ev];
+    const wx = WX[m.at];
     if (!wx || wx.error) return "";
     const w = wx.hourly[m.start.slice(0, 13) + ":00"];
     if (!w) return "";
@@ -442,20 +448,20 @@
 
     // 依日期分組
     const groups = {};
-    shown.forEach(m => (groups[m.start.slice(0, 10) + "|" + m.ev] ??= []).push(m));
+    shown.forEach(m => (groups[m.start.slice(0, 10) + "|" + m.ev + "|" + m.at] ??= []).push(m));
 
     list.innerHTML = Object.entries(groups).map(([key, ms]) => {
       const day = key.slice(0, 10);
-      const ev = EVENTS[ms[0].ev];
-      const map = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(ev.venue + " " + ev.addr);
+      const ev = EVENTS[ms[0].ev], v = VENUES[ms[0].at];
+      const map = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(v.venue + " " + v.addr);
       return `
         <section class="day">
           <div class="day-head">
             <span class="day-date">${fmtDay(day)}</span>
             <span class="day-event">${ev.name}</span>
           </div>
-          <a class="venue" href="${map}" target="_blank" rel="noopener">📍 ${ev.venue}<small>${ev.addr}</small><span>地圖 ›</span></a>
-          ${wxDayHtml(day, ms[0].ev)}
+          <a class="venue" href="${map}" target="_blank" rel="noopener">📍 ${v.venue}<small>${v.addr}</small><span>地圖 ›</span></a>
+          ${wxDayHtml(day, ms[0].at)}
           ${ms.map(m => {
             const s = toDate(m.start), e = toDate(m.end);
             const done = e < now, live = s <= now && now < e;
@@ -562,7 +568,7 @@
         `DTSTART:${icsStamp(toDate(m.start))}`,
         `DTEND:${icsStamp(toDate(m.end))}`,
         `SUMMARY:${title(m)}`,
-        `LOCATION:${EVENTS[m.ev].venue}${m.pitch ? " " + m.pitch : ""}\\, ${EVENTS[m.ev].addr}`,
+        `LOCATION:${VENUES[m.at].venue}${m.pitch ? " " + m.pitch : ""}\\, ${VENUES[m.at].addr}`,
         "BEGIN:VALARM", "TRIGGER:-PT60M", "ACTION:DISPLAY", `DESCRIPTION:${title(m)}`, "END:VALARM",
         "END:VEVENT"
       );
