@@ -466,7 +466,7 @@
     // 已結束的比賽收到下方；只列有對戰隊伍的場次（沒打到的淘汰賽、頒獎不列）
     const isPast = m => toDate(m.end) < now;
     const upcoming = shown.filter(m => !isPast(m));
-    const past = shown.filter(m => isPast(m) && hasTeams(m)).reverse(); // 最近的在上面
+    const past = shown.filter(m => isPast(m) && hasTeams(m) && (m.home === US || m.away === US || m.score)).reverse(); // 最近的在上面
 
     // 依日期分組
     const groupHtml = (arr, pastSec) => {
